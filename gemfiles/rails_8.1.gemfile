@@ -1,0 +1,4 @@
+# Bundle for spec/deprecation_tracker/boot_capture_integration_spec.rb.
+eval_gemfile File.expand_path("../Gemfile", __dir__)
+
+gem "railties", "~> 8.1.0"

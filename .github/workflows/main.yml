@@ -24,3 +24,26 @@ jobs:
           bundler-cache: true
       - name: Run rake task
         run: bundle exec rake
+
+  # Boots a real Rails app, see gemfiles/rails_8.1.gemfile.
+  boot-integration:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - gemfile: "rails_8.1"
+            ruby-version: "3.4"
+
+    env:
+      BUNDLE_GEMFILE: gemfiles/${{ matrix.gemfile }}.gemfile
+
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Ruby ${{ matrix.ruby-version }} with ${{ matrix.gemfile }}
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: ${{ matrix.ruby-version }}
+          bundler-cache: true
+      - name: Run the suite with Rails available
+        run: bundle exec rspec

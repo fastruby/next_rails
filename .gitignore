@@ -17,3 +17,6 @@ Gemfile.lock
 Gemfile.next
 .gem
 *.partial
+
+# Lockfiles for the alternate bundles in gemfiles/
+gemfiles/*.lock

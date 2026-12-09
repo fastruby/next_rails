@@ -27,8 +27,6 @@ end
 
 def print_info(deprecation_warnings, opts = {})
   verbose = !!opts[:verbose]
-  # Bucket label for the verbose line. Test-run shitlists bucket by spec file
-  # ("Test files"); a boot capture buckets under the single synthetic "boot".
   bucket_label = deprecation_warnings.keys == ["boot"] ? "Source" : "Test files"
   frequency_by_message = deprecation_warnings.each_with_object({}) do |(bucket, messages), hash|
     messages.each do |message|
@@ -50,43 +48,34 @@ end
 def run_boot(opts = {})
   next_mode = !!opts[:next]
   output_path = DeprecationTracker::BootCapture.default_output_path(next_mode: next_mode)
-  # Write to a partial file and only replace the real output on success, so a boot
-  # that fails or refuses never destroys a previous good capture. The stale partial
-  # is cleared below, and the runner writes only when it reaches after_run, so a
-  # partial that exists afterward was written by THIS run, and a missing one means
-  # the run never got that far (the app failed to boot or to eager-load).
   partial_path = DeprecationTracker::BootCapture.partial_path_for(output_path)
 
   FileUtils.mkdir_p(File.dirname(output_path))
-  FileUtils.rm_f(partial_path) # clear a stale partial, never the real output
+  FileUtils.rm_f(partial_path)
 
   command = DeprecationTracker::BootCapture.boot_command(
     output_path: partial_path,
     next_mode: next_mode
   )
   puts DeprecationTracker::BootCapture.command_display(command)
-  booted = system(*command) # array form: no shell, so output_path can't inject
+  booted = system(*command)
   status = $?
   exit_status = status ? status.exitstatus : nil
 
   case DeprecationTracker::BootCapture.boot_result(booted, exit_status, File.exist?(partial_path))
   when :no_app
-    # The runner already printed the specific explanation; surface its exit code
-    # rather than the generic guess below.
     FileUtils.rm_f(partial_path)
     exit exit_status
   when :failed
     FileUtils.rm_f(partial_path)
-    STDERR.puts NextRails::Tint("Boot did not complete — the app failed to load (see the error above).").red
+    STDERR.puts NextRails::Tint("Boot did not complete, the app failed to load (see the error above).").red
     STDERR.puts "No shitlist was written, so this is NOT a clean result. A common cause is a missing"
     STDERR.puts "config/database.yml or unset env in this checkout. Fix the boot error and re-run."
     exit 1
   end
 
-  # Success: atomically replace the previous capture (same dir, so it's a rename).
   FileUtils.mv(partial_path, output_path)
 
-  # The runner wrote an ordinary shitlist; reuse print_info to summarize it.
   deprecation_warnings = JSON.parse(File.read(output_path))
   if deprecation_warnings.empty?
     puts NextRails::Tint("Boot completed cleanly, no deprecation warnings while loading the app.").green
@@ -124,7 +113,7 @@ option_parser = OptionParser.new do |opts|
         Merge parallel CI shard files into the canonical shitlist. Use with --delete-shards to remove shard files after merging.
 
       boot
-        Boot the app with the tracker listening, catching the deprecations the per-test tracker never sees: those from the initializers and from class bodies during eager-load. Writes spec/support/deprecation_warning.boot[.next].shitlist.json (bucket "boot") and summarizes it like `info`.
+        Boot the app with the tracker listening, catching the deprecations the per-test tracker never sees.
 
     Options:
   MESSAGE
@@ -168,7 +157,9 @@ when "merge"
   total_messages = result.values.map(&:size).reduce(0, :+)
   puts "Merged #{shards} shard files into #{path} (#{result.size} buckets, #{total_messages} deprecation messages)"
 when "boot"
-  abort "--pattern is not supported with 'boot': it captures everything the boot emits." if options[:pattern]
+  if options[:pattern]
+    STDERR.puts NextRails::Tint("--pattern is ignored by 'boot': it captures everything the boot emits.").yellow
+  end
   run_boot(next: options[:next], verbose: options[:verbose])
 when "run", "info"
   abort "No shitlist found at #{path}." unless File.exist?(path)

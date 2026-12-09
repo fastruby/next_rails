@@ -10,9 +10,9 @@ require "deprecation_tracker/boot_capture"
 
 # Smoke tests that actually execute exe/deprecations. Everything here runs the real
 # script in a subprocess, so it catches the class of breakage unit tests on lib/
-# cannot: a missing require, a mode that raises before doing any work, a flag guard
-# that never fires. Two shipped bugs (an undeclared `rainbow` require and a
-# NoMethodError in `run`) survived precisely because nothing ever loaded this file.
+# cannot: a missing require, or a mode that raises before doing any work. Two shipped
+# bugs (an undeclared `rainbow` require and a NoMethodError in `run`) survived
+# precisely because nothing ever loaded this executable.
 RSpec.describe "exe/deprecations" do
   def cli_path
     File.expand_path("../exe/deprecations", __dir__)
@@ -28,8 +28,7 @@ RSpec.describe "exe/deprecations" do
     [stdout, stderr, status.exitstatus]
   end
 
-  # A stand-in for `bundle` on PATH, so the boot branches can be driven without a
-  # Rails app. `behavior` is the body of a /bin/sh script.
+  # Fakes `bundle` on PATH so the boot branches run without a Rails app.
   def stub_bundle(dir, behavior)
     bin = File.join(dir, "fake_bin")
     Dir.mkdir(bin) unless File.directory?(bin)
@@ -113,7 +112,7 @@ RSpec.describe "exe/deprecations" do
   describe "run" do
     # Regression: run called DeprecationTracker.sanitize_mode while the CLI only
     # required valid_modes, so every invocation died with NoMethodError before doing
-    # any work. Reaching the mode validation at all proves the method resolves.
+    # any work. Reaching the mode validation at all proves the tracker is loaded.
     it "validates --tracker-mode instead of raising NoMethodError" do
       shitlist
       _stdout, stderr, status = run_cli(["run", "--tracker-mode", "bogus"], chdir: dir)
@@ -186,11 +185,14 @@ RSpec.describe "exe/deprecations" do
 
     before { File.write(output_path, JSON.generate("boot" => ["PREVIOUS CAPTURE"])) }
 
-    it "rejects --pattern, which it cannot apply" do
-      _stdout, stderr, status = run_cli(["boot", "--pattern", "anything"], chdir: dir)
+    it "warns that --pattern is ignored, but still captures" do
+      env = stub_bundle(dir, 'echo \'{"boot":["DEPRECATION WARNING: captured"]}\' > "$DEPRECATION_BOOT_OUTPUT"')
 
-      expect(status).to eq(1)
-      expect(stderr).to include("--pattern is not supported with 'boot'")
+      _stdout, stderr, status = run_cli(["boot", "--pattern", "anything"], chdir: dir, env: env)
+
+      expect(status).to eq(0)
+      expect(stderr).to include("--pattern is ignored by 'boot'")
+      expect(JSON.parse(File.read(output_path))).to eq("boot" => ["DEPRECATION WARNING: captured"])
     end
 
     it "tells the runner where the app root is" do
@@ -199,7 +201,6 @@ RSpec.describe "exe/deprecations" do
       stdout, _stderr, status = run_cli(["boot"], chdir: dir, env: env)
 
       expect(status).to eq(0)
-      # Compared through realpath: on macOS the tmpdir is reached via a /private symlink.
       expect(stdout).to include("root=#{File.realpath(dir)}")
     end
 
@@ -236,7 +237,7 @@ RSpec.describe "exe/deprecations" do
       expect(File.exist?(partial_path)).to be(false)
     end
 
-    it "surfaces the runner's own explanation when it refuses to capture" do
+    it "explains the failure when there is no Rails app" do
       exit_code = DeprecationTracker::BootCapture::NO_APP_EXIT
       env = stub_bundle(dir, "echo 'no config/application.rb under here' >&2; exit #{exit_code}")
 
@@ -244,7 +245,6 @@ RSpec.describe "exe/deprecations" do
 
       expect(status).to eq(exit_code)
       expect(stderr).to include("no config/application.rb")
-      # The generic guess must not bury the runner's specific explanation.
       expect(stderr).not_to include("Boot did not complete")
       expect(JSON.parse(File.read(output_path))).to eq("boot" => ["PREVIOUS CAPTURE"])
       expect(File.exist?(partial_path)).to be(false)
