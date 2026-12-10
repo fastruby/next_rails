@@ -53,11 +53,11 @@ install_collector = lambda do
   end
 end
 
-# config/environments/<env>.rb can replace the collector, so install it again
-# right after that file loads.
+# Rails applies the app's deprecation config in active_support.deprecation_behavior,
+# which replaces the collector, and set_configs can warn right after it.
 module DeprecationTracker::BootCapture::Collector
   class Railtie < Rails::Railtie
-    initializer "deprecation_tracker.boot_capture", :after => :load_environment_config do
+    initializer "deprecation_tracker.boot_capture", :after => "active_support.deprecation_behavior", :before => "active_support.set_configs" do
       DeprecationTracker::BootCapture::Collector.install.call
     end
   end
@@ -75,7 +75,7 @@ DeprecationTracker::BootCapture::Collector.install = install_collector
 # And again after config/initializers, for both eager and lazy loading environments.
 ActiveSupport.on_load(:before_eager_load) { install_collector.call }
 
-application.initialize!
+require File.join(app_root, "config", "environment")
 
 install_collector.call
 

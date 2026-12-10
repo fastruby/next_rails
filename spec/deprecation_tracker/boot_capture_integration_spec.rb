@@ -28,15 +28,25 @@ warn "DEPRECATION WARNING: emitted while loading the app"
 module BootApp
   DEPRECATOR = ActiveSupport::Deprecation.new("9.9", "BootApp")
 
+  def ActiveSupport.boot_app_legacy_option=(_value)
+    BootApp::DEPRECATOR.warn("emitted while applying config")
+  end
+
   class Application < Rails::Application
     config.root = File.expand_path("..", __dir__)
     config.eager_load = false
     config.eager_load_paths << File.expand_path("../app/models", __dir__)
     config.secret_key_base = "boot-capture-fixture"
+    config.active_support.boot_app_legacy_option = true
 
     deprecators[:boot_app] = DEPRECATOR if respond_to?(:deprecators)
   end
 end
+    RUBY
+
+    write(dir, "config/environment.rb", <<-RUBY)
+require_relative "application"
+Rails.application.initialize!
     RUBY
 
     write(dir, "config/environments/test.rb", <<-RUBY)
@@ -96,6 +106,7 @@ end
 
       expect(messages).to include(a_string_matching(/emitted while loading the app/))
       expect(messages).to include(a_string_matching(/emitted from an initializer/))
+      expect(messages).to include(a_string_matching(/emitted while applying config/))
       expect(messages).to include(a_string_matching(/emitted from a class body/))
     end
   end
