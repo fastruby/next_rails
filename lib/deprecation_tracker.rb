@@ -1,5 +1,7 @@
 require_relative "next_rails/tint"
 require "json"
+require "tempfile"
+require "fileutils"
 
 # A shitlist for deprecation warnings during test runs. It has two modes: "save" and "compare"
 #
