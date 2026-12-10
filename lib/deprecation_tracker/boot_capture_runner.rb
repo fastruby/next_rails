@@ -22,22 +22,15 @@ transform_message = lambda do |message|
   end
 end
 
-tracker = DeprecationTracker.init_tracker(
-  :shitlist_path => ENV.fetch(DeprecationTracker::BootCapture::OUTPUT_ENV),
-  :mode => "save",
-  :transform_message => transform_message
-)
+tracker = DeprecationTracker.new(ENV.fetch(DeprecationTracker::BootCapture::OUTPUT_ENV), transform_message, :save)
 tracker.bucket = "boot"
+# Kernel#warn also carries unrelated noise at boot (e.g. RubyGems plugin errors).
+DeprecationTracker::KernelWarnTracker.callbacks << lambda { |message| tracker.add(message) if message.to_s =~ /deprecat/i }
 collector = lambda { |message, _callstack = nil, _deprecation_horizon = nil, _gem_name = nil| tracker.add(message) }
 
 require application_path
 
 application = Rails.application
-
-# Record deprecations even if the app silences them or sets them to :raise.
-application.config.active_support.report_deprecations = true
-application.config.active_support.deprecation = [:stderr, collector]
-application.config.active_support.disallowed_deprecation = [:stderr, collector]
 
 install_collector = lambda do
   if defined?(Rails.application.deprecators)
@@ -52,6 +45,14 @@ install_collector = lambda do
     end
   end
 end
+
+# Covers config/environments and Rails bootstrap, which run before any initializer below.
+install_collector.call
+
+# Record deprecations even if the app silences them or sets them to :raise.
+application.config.active_support.report_deprecations = true
+application.config.active_support.deprecation = [:stderr, collector]
+application.config.active_support.disallowed_deprecation = [:stderr, collector]
 
 # Rails applies the app's deprecation config in active_support.deprecation_behavior,
 # which replaces the collector, and set_configs can warn right after it.

@@ -24,6 +24,7 @@ require "rails"
 require "active_support/all"
 
 warn "DEPRECATION WARNING: emitted while loading the app"
+warn "an unrelated warning while loading the app"
 
 module BootApp
   DEPRECATOR = ActiveSupport::Deprecation.new("9.9", "BootApp")
@@ -53,6 +54,8 @@ Rails.application.initialize!
 Rails.application.configure do
   config.active_support.deprecation = :stderr
 end
+
+BootApp::DEPRECATOR.warn("emitted from the environment config")
     RUBY
 
     write(dir, "config/initializers/emit_deprecation.rb", <<-RUBY)
@@ -107,7 +110,14 @@ end
       expect(messages).to include(a_string_matching(/emitted while loading the app/))
       expect(messages).to include(a_string_matching(/emitted from an initializer/))
       expect(messages).to include(a_string_matching(/emitted while applying config/))
+      expect(messages).to include(a_string_matching(/emitted from the environment config/))
       expect(messages).to include(a_string_matching(/emitted from a class body/))
+    end
+  end
+
+  it "ignores Kernel#warn output that is not a deprecation" do
+    capture_boot(app_root) do |captured, _exit_status, _stderr|
+      expect(captured.fetch("boot")).not_to include(a_string_matching(/unrelated warning/))
     end
   end
 
